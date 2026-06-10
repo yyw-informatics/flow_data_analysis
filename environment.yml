@@ -1,0 +1,14 @@
+# Clean conda environment for rare-event-flow-sensitivity.
+# Create with:  conda env create -f environment.yml
+# Then:         conda activate rareflow
+name: rareflow
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas>=2.0
+  - numpy>=1.26
+  - pyyaml>=6.0
+  - plotly>=5.18
+  - matplotlib>=3.8
+  - pytest>=8.0

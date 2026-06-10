@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rare-event-flow-sensitivity"
+version = "0.1.0"
+description = "Sensitivity-analysis pipeline for antigen-specific memory B-cell flow cytometry (synthetic data)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Yuanyuan Wang" }]
+dependencies = [
+    "pandas>=2.0",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+    "plotly>=5.18",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["rareflow"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

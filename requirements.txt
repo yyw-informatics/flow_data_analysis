@@ -1,0 +1,8 @@
+# Runtime + test dependencies for rare-event-flow-sensitivity (Python 3.11).
+# Pinned to minimum versions known to work; newer releases are expected to be fine.
+pandas>=2.0
+numpy>=1.26
+pyyaml>=6.0
+plotly>=5.18
+matplotlib>=3.8
+pytest>=8.0

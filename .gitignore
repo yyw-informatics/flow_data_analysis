@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+.venv/
+.DS_Store
+
+# Generated analysis tables. The synthetic input data/raw_flow_data.csv is
+# committed, and the showcase outputs/dashboard.html stays tracked (it is the
+# whole point of the repo), so we ignore only the intermediate CSV tables.
+outputs/*.csv
+!outputs/.gitkeep
+
+# NOTE: data/raw_flow_data.csv and docs/images/*.png are intentionally tracked
+# and must NOT be ignored.

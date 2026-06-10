@@ -1,0 +1,246 @@
+# =====================================================================
+# rare-event-flow-sensitivity — single source of truth for all
+# study-design parameters, the data column map, and every analysis
+# threshold / sweep. Nothing in src/ hard-codes a path or a parameter:
+# everything is read from this file (see src/rareflow/config.py).
+#
+# The dataset is 100% SYNTHETIC. It mirrors the design of an
+# antigen-specific memory B-cell flow-cytometry study without using
+# any real data.
+# =====================================================================
+
+paths:
+  raw_data: data/raw_flow_data.csv          # generated tube-level data
+  outputs_dir: outputs                      # all generated tables + dashboard land here
+  dashboard_html: outputs/dashboard.html
+
+# ---------------------------------------------------------------------
+# Study design
+# ---------------------------------------------------------------------
+# Two treatments given on three different schedules. Antigens A/B/C are
+# specific to Treatment 1 (think: three antigens from one vaccine), so
+# the *schedule* controls WHEN the Treatment-1 response peaks. Treatment
+# 2's antigens are a separate panel that is not part of this dataset.
+study:
+  treatments: ["Treatment 1", "Treatment 2"]
+  # schedule_group -> human label + when each treatment is administered
+  schedules:
+    - group: 1
+      label: "Simultaneous"
+      treatment1_visit: V1          # both treatments at the baseline visit
+      treatment2_visit: V1
+    - group: 2
+      label: "Treatment 1 first"
+      treatment1_visit: V1
+      treatment2_visit: V2
+    - group: 3
+      label: "Treatment 2 first"
+      treatment1_visit: V2          # Treatment 1 delayed -> response peaks later
+      treatment2_visit: V1
+  antigens: ["Antigen A", "Antigen B", "Antigen C"]
+  antigen_codes: ["A", "B", "C"]
+  subsets:
+    - code: "IgD-"
+      label: "IgD- (all memory B cells)"
+      column_prefix: igd
+      primary: true
+    - code: "CD27+IgD-"
+      label: "CD27+IgD- (classical memory B cells)"
+      column_prefix: cd27
+      primary: false
+  visits:
+    - code: V1
+      day: 0
+      role: "baseline"
+    - code: V2
+      day: 28
+      role: "peak (Treatment 1 given at V1)"
+    - code: V3
+      day: 56
+      role: "peak for Treatment-2-first / maintenance otherwise"
+    - code: V4
+      day: 180
+      role: "waning"
+  # Panel batch effect: panel 2 is brighter for antigens B & C (different
+  # fluorochrome), antigen A is consistent across panels.
+  panel_affected_antigens: ["B", "C"]
+  reference_donor_label: "Leukopak"          # control PBMC run in every experiment
+
+# ---------------------------------------------------------------------
+# Synthetic data generator (seeded -> reproducible)
+# ---------------------------------------------------------------------
+generator:
+  seed: 20240607
+  n_donors: 42
+  # baseline antigen-specific frequency of the parent subset (proportion)
+  baseline_freq_geomean: 0.0009        # ~0.09% of parent at baseline
+  baseline_freq_log_sd: 0.55
+  responder_fraction: 0.7              # fraction of donor x antigen that respond
+  peak_boost_geomean: 3.0             # responders rise ~3x at peak
+  peak_boost_log_sd: 0.45
+  v3_retained_fraction: 0.6           # of the peak rise still present at V3 (maintenance)
+  v4_retained_fraction: 0.25          # waning by day 180
+  # streptavidin-only background frequency (proportion of parent)
+  background_freq_geomean: 0.00035     # ~0.035%
+  background_freq_log_sd: 0.4
+  panel2_brightness_factor: 1.6        # multiplies background + signal for B/C on panel 2
+  # parent gate sizes (cells)
+  igd_parent_geomean: 9000
+  igd_parent_log_sd: 0.4
+  cd27_fraction_of_igd: 0.45           # CD27+IgD- is a fraction of IgD-
+  viable_cell_geomean: 1_800_000
+  viable_cell_log_sd: 0.3
+  # viability: most samples healthy, a tail below the gate
+  viability_mean: 88.0
+  viability_sd: 7.0
+  viability_low_tail_fraction: 0.08    # fraction drawn from a low (<70%) distribution
+  # injected QC problems (fraction of sample x visit)
+  missing_sa_fraction: 0.04
+  parent_2x_mismatch_fraction: 0.04
+  exclusion_note_fraction: 0.06
+  n_reference_runs: 6                  # Leukopak control rows
+
+# ---------------------------------------------------------------------
+# Column map: names of the tube-level raw data columns. The generator
+# writes these; normalize.py reads them. Clean names (not Excel letters).
+# ---------------------------------------------------------------------
+columns:
+  metadata:
+    experiment_id: experiment_id
+    acquisition_date: acquisition_date
+    panel: panel
+    donor_id: donor_id
+    sample_id: sample_id
+    schedule: schedule
+    schedule_group: schedule_group
+    visit: visit
+    tube_type: tube_type                 # "probe" or "SA control"
+  qc:
+    viability_pct: viability_pct
+    viable_cell_count: viable_cell_count
+    lymphocyte_count: lymphocyte_count
+    b_cell_count: b_cell_count
+    b_cell_pct: b_cell_pct
+    exclusion_note: exclusion_note
+    data_available: data_available
+  # per subset: parent count/pct column + per-antigen count/pct columns.
+  # {prefix} is the subset column_prefix; {code} is the lowercased antigen code.
+  subset_templates:
+    parent_count: "{prefix}_parent_count"
+    parent_pct: "{prefix}_parent_pct"
+    antigen_count: "{prefix}_antigen{code}_count"
+    antigen_pct: "{prefix}_antigen{code}_pct"
+  tube_values:
+    probe: "probe"
+    sa_control: "SA control"
+  non_numeric_tokens: ["#VALUE!", "N/A", "NA", "", "-", "--"]
+
+# ---------------------------------------------------------------------
+# QC / pre-threshold rules
+# ---------------------------------------------------------------------
+qc:
+  viability_not_evaluable_below_percent: 70   # legacy hard gate (viability now swept)
+  viability_review_below_percent: 75
+  viability_inclusion_mode: swept             # swept | hard
+  parent_count_mismatch_ratio: 2.0            # SA vs probe parent counts differ >= 2x -> exclude
+  # exclusion-note vocabulary (free text in exclusion_note). Matched case-insensitively.
+  exclusion_rules:
+    - pattern: "exclude all|acquisition problem"
+      scope: all
+      status: not_evaluable
+    - pattern: "no sa"
+      scope: all
+      status: not_evaluable
+    - pattern: "no v1"
+      scope: donor
+      status: review_required
+    - pattern: "antigen a.*exclude|exclude.*antigen a"
+      scope: antigen
+      antigen: A
+      status: review_required
+    - pattern: "antigen b.*exclude|exclude.*antigen b"
+      scope: antigen
+      antigen: B
+      status: review_required
+    - pattern: "antigen c.*exclude|exclude.*antigen c"
+      scope: antigen
+      antigen: C
+      status: review_required
+  # rows excluded from the analysis frame (kept in normalized output)
+  analysis_exclusions:
+    excluded_visits: ["control"]
+    reference_donor_regex: "leukopak"
+
+# ---------------------------------------------------------------------
+# Thresholds and sensitivity sweeps
+# ---------------------------------------------------------------------
+thresholds:
+  candidate_N: [3, 5]                    # antigen-specific count minimum (quantifiability)
+  positivity_methods: ["p95", "p99", "median_3mad", "mean_3sd"]
+  candidate_viability_gate: [null, 70, 75]   # null = no gate
+  candidate_f_LLOQ:                      # sets the informational X = ceil(N / f) depth only
+    - label: "none"
+      value: null
+    - label: "0.10%"
+      value: 0.001
+    - label: "0.20%"
+      value: 0.002
+  primary:
+    N: 5
+    f_LLOQ_label: "0.10%"
+    positivity_method: "p95"
+    viability_gate: null
+
+background_threshold:
+  value_column: matched_background_frequency
+  strata: ["antigen", "subset"]
+  panel_stratified_antigens: ["B", "C"]   # panel-stratify these only; A pooled across panels
+  min_background_controls_per_stratum: 15
+  median_3mad_mad_scale: 1.0
+  zero_mad_threshold_floor: 0.000001
+  qc_eligible_statuses: ["qc_pass_or_pending"]
+
+quantifiability:
+  count_metric: ag_specific_count
+  apply_parent_count_X_gate: false       # N-only quantifiability; X is diagnostic only
+
+positivity:
+  value_column: raw_probe_frequency       # two-step: positivity uses raw probe %
+
+# ---------------------------------------------------------------------
+# Schedule-aware visit comparisons (fold change)
+# ---------------------------------------------------------------------
+visit_comparisons:
+  status: confirmed
+  comparisons:
+    - schedule: "Simultaneous"
+      comparison_name: "V2_vs_V1"
+      baseline_visit: V1
+      followup_visit: V2
+      interpretation: "Peak Treatment-1 response (V2) vs Day-0 baseline; both treatments at V1."
+    - schedule: "Treatment 1 first"
+      comparison_name: "V2_vs_V1"
+      baseline_visit: V1
+      followup_visit: V2
+      interpretation: "Peak Treatment-1 response (V2) vs Day-0 baseline; Treatment 1 at V1."
+    - schedule: "Treatment 2 first"
+      comparison_name: "V3_vs_V1"
+      baseline_visit: V1
+      followup_visit: V3
+      interpretation: "Peak Treatment-1 response (V3) vs Day-0 baseline V1 (dual-baseline); Treatment 1 at V2."
+    - schedule: "Treatment 2 first"
+      comparison_name: "V3_vs_V2"
+      baseline_visit: V2
+      followup_visit: V3
+      interpretation: "Peak Treatment-1 response (V3) vs pre-Treatment-1 baseline V2 (dual-baseline)."
+
+fold_change:
+  value_column: ag_specific_frequency
+  baseline_floor:
+    enabled: true
+    floor_value: 0.0002                  # 0.02% substitute when a baseline is too low to trust
+    floor_eligible_visits: [V1, V4]
+    na_visits: [V2, V3]
+    count_column: ag_specific_count
+    count_trigger_sweep: [3, 5]          # show both side by side
+    count_trigger_primary: 3
