@@ -327,7 +327,8 @@ def test_classification_four_classes_and_n_only_quantifiability(config):
     out = classify.classify(config, frame, _explicit_thresholds(config, threshold=0.001))
     p = config["thresholds"]["primary"]
     prim = out[(out["background_method"] == p["positivity_method"])
-               & (out["N"] == p["N"]) & (out["f_LLOQ_label"] == p["f_LLOQ_label"])]
+               & (out["N"] == p["N"]) & (out["f_LLOQ_label"] == p["f_LLOQ_label"])
+               & (out["analysis_branch"] == "primary_qc_pass_only")]
     cls = dict(zip(prim["result_id"], prim["classification"]))
 
     assert cls["ne"] == "Not Evaluable"
@@ -482,7 +483,8 @@ def test_pipeline_returns_expected_keys(pipeline_results):
     # the verified primary count: 628 Quantifiable at p95 / N=5 / f=0.10%.
     p = pipeline_results["classified"]
     prim = p[(p["background_method"] == "p95") & (p["N"] == 5)
-             & (p["f_LLOQ_label"] == "0.10%")]
+             & (p["f_LLOQ_label"] == "0.10%")
+             & (p["analysis_branch"] == "primary_qc_pass_only")]
     assert int((prim["classification"] == "Quantifiable").sum()) == 628
 
 
@@ -490,9 +492,20 @@ def test_dashboard_builds_valid_html(config, pipeline_results, tmp_path):
     # redirect the dashboard output into a temp dir so we don't touch outputs/.
     cfg_local = cfg.load_config()
     cfg_local["_paths"]["dashboard_html"] = tmp_path / "dashboard.html"
-    out_path = dashboard.build_dashboard(cfg_local, results=pipeline_results)
-    html = pathlib.Path(out_path).read_text(encoding="utf-8")
-    size = pathlib.Path(out_path).stat().st_size
-    assert size > 500 * 1024              # > 500 KB (embedded plotly.js)
+    out_path = pathlib.Path(dashboard.build_dashboard(cfg_local, results=pipeline_results))
+    html = out_path.read_text(encoding="utf-8")
+    # The dashboard mirrors the real study layout: an HTML page plus a sibling assets folder
+    # (embedded Plotly + one HTML per figure) and the gating schematic.
     assert "<section" in html
-    assert "Plotly" in html
+    assert "Sensitivity Analysis" in html
+    assets = out_path.parent / "sensitivity_dashboard_assets"
+    assert (assets / "plotly.min.js").exists()
+    assert (out_path.parent / "sankey_bcell_hierarchy_schematic.html").exists()
+    # the named sections of the real dashboard are all present
+    for heading in ["Viability gate sensitivity", "Background cutoff sensitivity",
+                    "Retention by visit", "Fold-change end result (recommended settings)",
+                    "Explore your own thresholds"]:
+        assert heading in html
+    # synthetic relabeling held: no real-study biology terms leak into the page
+    assert "influenza" not in html.lower()
+    assert "vaccine" not in html.lower()

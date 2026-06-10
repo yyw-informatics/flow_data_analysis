@@ -31,6 +31,7 @@ def main() -> None:
         (prim["background_method"] == primary["positivity_method"])
         & (prim["N"] == primary["N"])
         & (prim["f_LLOQ_label"] == primary["f_LLOQ_label"])
+        & (prim["analysis_branch"] == "primary_qc_pass_only")
     ]
     print("Classification at primary settings:")
     print(prim["classification"].value_counts().to_string())

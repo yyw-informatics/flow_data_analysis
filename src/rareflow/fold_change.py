@@ -46,8 +46,9 @@ def compute_fold_changes(config: dict[str, Any], classified: pd.DataFrame) -> pd
     triggers = floor.get("count_trigger_sweep", [floor.get("count_trigger_primary", 3)])
 
     comparisons = config["visit_comparisons"]["comparisons"]
-    key_cols = ["threshold_set_id", "background_method", "N", "f_LLOQ_label",
+    key_cols = ["analysis_branch", "threshold_set_id", "background_method", "N", "f_LLOQ_label",
                 "donor_id", "schedule", "antigen", "subset"]
+    key_cols = [c for c in key_cols if c in classified.columns]
 
     frames: list[pd.DataFrame] = []
     for trigger in triggers:
@@ -133,8 +134,9 @@ def fold_change_summary(fold_changes: pd.DataFrame) -> pd.DataFrame:
     floored = frame["baseline_floor_applied"].fillna(False).astype(bool)
     frame["_observed"] = frame["fold_change"].where(~floored)
 
-    group_cols = ["threshold_set_id", "background_method", "N", "f_LLOQ_label",
+    group_cols = ["analysis_branch", "threshold_set_id", "background_method", "N", "f_LLOQ_label",
                   "count_trigger", "comparison_name", "schedule", "antigen", "subset"]
+    group_cols = [c for c in group_cols if c in frame.columns]
     summary = (
         frame.groupby(group_cols, dropna=False)
         .agg(
@@ -142,12 +144,17 @@ def fold_change_summary(fold_changes: pd.DataFrame) -> pd.DataFrame:
             n_computed_pairs=("fold_change", lambda s: int(s.notna().sum())),
             n_floored_pairs=("baseline_floor_applied", "sum"),
             n_observed_pairs=("_observed", lambda s: int(s.notna().sum())),
+            n_observed_computed_pairs=("_observed", lambda s: int(s.notna().sum())),
             median_fold_change=("fold_change", "median"),
             median_fold_change_observed=("_observed", "median"),
             p25_fold_change=("fold_change", lambda s: s.quantile(0.25)),
             p75_fold_change=("fold_change", lambda s: s.quantile(0.75)),
+            p05_fold_change_observed=("_observed", lambda s: s.quantile(0.05)),
+            p95_fold_change_observed=("_observed", lambda s: s.quantile(0.95)),
             n_increase=("fold_change", lambda s: int((s > 1).sum())),
             n_decrease=("fold_change", lambda s: int((s < 1).sum())),
+            n_increase_observed=("_observed", lambda s: int((s > 1).sum())),
+            n_decrease_observed=("_observed", lambda s: int((s < 1).sum())),
         )
         .reset_index()
     )

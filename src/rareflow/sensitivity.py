@@ -36,6 +36,20 @@ from . import fold_change as fc
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
+PRIMARY_BRANCH = "primary_qc_pass_only"
+
+
+def _primary_branch(classified: pd.DataFrame) -> pd.DataFrame:
+    """Restrict to the primary QC branch so two-branch classified tables are not double-counted.
+
+    The clean sensitivity tables (retention, robustness) are reported on the primary branch; the
+    second (review-required) branch exists for the dashboard's >=75% vs >=70% fold-change comparison.
+    """
+    if "analysis_branch" in classified.columns:
+        return classified[classified["analysis_branch"] == PRIMARY_BRANCH]
+    return classified
+
+
 def viability_gate_label(gate: Any) -> str:
     return "no gate" if gate is None else f">={int(gate)}%"
 
@@ -64,6 +78,7 @@ def _candidate_gates(config: dict[str, Any]) -> list[Any]:
 # --------------------------------------------------------------------------- #
 def parameter_retention(config: dict[str, Any], classified: pd.DataFrame) -> pd.DataFrame:
     """Distinct donors & samples Quantifiable under each parameter combination."""
+    classified = _primary_branch(classified)
     rows: list[pd.DataFrame] = []
     for gate in _candidate_gates(config):
         gated = apply_viability_gate(classified, gate)
@@ -90,6 +105,7 @@ def parameter_retention(config: dict[str, Any], classified: pd.DataFrame) -> pd.
 
 def viability_gate_sweep(config: dict[str, Any], classified: pd.DataFrame) -> pd.DataFrame:
     """For the primary threshold set, how retention moves as the viability gate tightens."""
+    classified = _primary_branch(classified)
     primary = config["thresholds"]["primary"]
     method, n, f_label = primary["positivity_method"], primary["N"], primary["f_LLOQ_label"]
     rows: list[dict[str, Any]] = []
@@ -115,6 +131,7 @@ def viability_gate_sweep(config: dict[str, Any], classified: pd.DataFrame) -> pd
 
 def retention_by_visit(config: dict[str, Any], classified: pd.DataFrame) -> pd.DataFrame:
     """Classification mix per visit, at the primary threshold set (no extra gate)."""
+    classified = _primary_branch(classified)
     primary = config["thresholds"]["primary"]
     sel = classified[
         (classified["background_method"] == primary["positivity_method"])
@@ -276,6 +293,7 @@ def _fold_changes_by_gate(config: dict[str, Any], classified: pd.DataFrame) -> d
 # Orchestration
 # --------------------------------------------------------------------------- #
 def run(config: dict[str, Any], classified: pd.DataFrame) -> dict[str, Any]:
+    classified = _primary_branch(classified)
     primary = config["thresholds"]["primary"]
     subset = next(s["code"] for s in config["study"]["subsets"] if s.get("primary"))
 

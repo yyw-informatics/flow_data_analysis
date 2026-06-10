@@ -10,10 +10,12 @@ dist/
 .DS_Store
 
 # Generated analysis tables. The synthetic input data/raw_flow_data.csv is
-# committed, and the showcase outputs/dashboard.html stays tracked (it is the
-# whole point of the repo), so we ignore only the intermediate CSV tables.
+# committed, and the whole dashboard bundle is tracked (it is the showcase and
+# lets the page be viewed straight from a clone or GitHub Pages), so we ignore
+# only the intermediate CSV tables.
 outputs/*.csv
 !outputs/.gitkeep
 
-# NOTE: data/raw_flow_data.csv and docs/images/*.png are intentionally tracked
-# and must NOT be ignored.
+# Intentionally TRACKED (do not ignore): data/raw_flow_data.csv, docs/images/*.png,
+# outputs/dashboard.html, outputs/sankey_bcell_hierarchy_schematic.html, and the
+# whole outputs/sensitivity_dashboard_assets/ folder (embedded Plotly + per-figure HTML).

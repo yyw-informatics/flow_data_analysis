@@ -187,7 +187,6 @@ def classify(
     strata_cols = list(config["background_threshold"].get("strata", ["antigen", "subset"])) + panel_extra
     positivity_col = config["positivity"]["value_column"]
     apply_x_gate = bool(config["quantifiability"].get("apply_parent_count_X_gate", False))
-    eligible = {qc_mod.PASS}
 
     # cross-join results × grid (cheap: a few thousand × 24).
     base = frame.assign(_k=1).merge(grid.assign(_k=1), on="_k").drop(columns="_k")
@@ -195,7 +194,6 @@ def classify(
     base = base.merge(bg, on=["background_method", *strata_cols], how="left")
 
     positivity_value = pd.to_numeric(base[positivity_col], errors="coerce")
-    base["qc_eligible"] = base["qc_status"].isin(eligible)
     base["value_complete"] = (
         base["parent_count"].notna()
         & base["ag_specific_count"].notna()
@@ -207,30 +205,47 @@ def classify(
     base["count_pass"] = base["ag_specific_count"].ge(base["N"])
     base["parent_count_pass"] = base["parent_count"].ge(base["X"])  # diagnostic unless X gate on
 
-    quantifiable = base["qc_eligible"] & base["value_complete"] & base["above_background"] & base["count_pass"]
-    if apply_x_gate:
-        quantifiable = quantifiable & base["parent_count_pass"]
-    base["quantifiable"] = quantifiable
+    # Two analysis branches differing only in which QC statuses are eligible (mirrors the real
+    # pipeline): the primary branch keeps clean QC passes; the sensitivity branch also admits
+    # review-required rows. The dashboard frames these as the ">=75%" vs ">=70% + review" levels.
+    frames: list[pd.DataFrame] = []
+    for branch_id, label, eligible in _branches():
+        b = base.copy()
+        b["analysis_branch"] = branch_id
+        b["branch_label"] = label
+        b["qc_eligible"] = b["qc_status"].isin(eligible)
+        quantifiable = b["qc_eligible"] & b["value_complete"] & b["above_background"] & b["count_pass"]
+        if apply_x_gate:
+            quantifiable = quantifiable & b["parent_count_pass"]
+        b["quantifiable"] = quantifiable
+        eligible_complete = b["qc_eligible"] & b["value_complete"]
+        b["classification"] = np.where(
+            ~eligible_complete,
+            "Not Evaluable",
+            np.where(
+                ~b["above_background"],
+                "Not Detected",
+                np.where(b["quantifiable"], "Quantifiable", "Detected below LLOQ"),
+            ),
+        )
+        frames.append(b)
+    return pd.concat(frames, ignore_index=True)
 
-    eligible_complete = base["qc_eligible"] & base["value_complete"]
-    classification = np.where(
-        ~eligible_complete,
-        "Not Evaluable",
-        np.where(
-            ~base["above_background"],
-            "Not Detected",
-            np.where(base["quantifiable"], "Quantifiable", "Detected below LLOQ"),
-        ),
-    )
-    base["classification"] = classification
-    return base
+
+def _branches() -> list[tuple[str, str, set]]:
+    """The two QC-eligibility branches, primary first."""
+    return [
+        ("primary_qc_pass_only", "Primary (clean QC pass only)", {qc_mod.PASS}),
+        ("sensitivity_include_review_required", "Sensitivity (also admits review-required)", {qc_mod.PASS, qc_mod.REVIEW}),
+    ]
 
 
 def classification_summary(classified: pd.DataFrame) -> pd.DataFrame:
     """Counts and percentages per (threshold set, subset, class)."""
     if classified.empty:
         return pd.DataFrame()
-    group_cols = ["threshold_set_id", "background_method", "N", "f_LLOQ_label", "X", "subset", "classification"]
+    group_cols = ["analysis_branch", "threshold_set_id", "background_method", "N", "f_LLOQ_label", "X", "subset", "classification"]
+    group_cols = [c for c in group_cols if c in classified.columns]
     summary = classified.groupby(group_cols, dropna=False).size().reset_index(name="n_results")
     totals = summary.groupby([c for c in group_cols if c != "classification"])["n_results"].transform("sum")
     summary["percent_results"] = (summary["n_results"] / totals * 100).round(2)

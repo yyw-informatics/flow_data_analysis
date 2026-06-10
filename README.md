@@ -10,7 +10,9 @@ Counting antigen-specific B cells is a rare-event problem: the cells of interest
 
 ## Dashboard preview
 
-The four static panels below are matplotlib previews. The real artifact is **[`outputs/dashboard.html`](outputs/dashboard.html)** — a single self-contained ~5 MB file with embedded Plotly.js that works fully offline (no server, no CDN), generated as the last stage of the pipeline. It has 14 sections that walk the analysis story end to end and finish with a **client-side threshold explorer**: change the positivity method, count minimum, or subset from dropdowns and the figures redraw from embedded JSON.
+The four static panels below are matplotlib previews for GitHub. The real artifact is the interactive **[`outputs/dashboard.html`](outputs/dashboard.html)** dashboard, generated as the last pipeline stage. It reproduces a real laboratory sensitivity dashboard's layout exactly — **22 sections** organised around the analysis's decision gates (QC acceptance → Positivity → Quantifiability → the frequency and fold-change endpoints), with a math reference, a gating-hierarchy schematic, per-gate parameter blocks, faceted Plotly figures, collapsible audit tables, threshold-robustness ("multiverse") tables with a specification curve, and a **client-side threshold explorer** (pick a positivity cutoff and a baseline; the figure redraws from embedded JSON).
+
+> **Viewing the dashboard:** it is an HTML page plus a `sensitivity_dashboard_assets/` folder (embedded Plotly + one HTML per figure, exactly like the real lab tool). Because it uses `<iframe>`s, serve it locally rather than double-clicking: `make serve` (or `cd outputs && python -m http.server`) then open `http://localhost:8000/dashboard.html`. Firefox/Safari also open it directly from disk.
 
 | | |
 |---|---|
@@ -106,7 +108,8 @@ rare-event-flow-sensitivity/
 │   ├── fold_change.py       # schedule-aware fold change + baseline floor
 │   ├── sensitivity.py       # retention table + tornado / variance share / spec curve
 │   ├── pipeline.py          # runs every stage, writes outputs/*.csv
-│   └── dashboard.py         # self-contained offline Plotly HTML (14 sections)
+│   ├── sensitivity_dashboard.py  # the dashboard figures/tables/layout (lab-faithful)
+│   └── dashboard.py         # adapter: feeds the synthetic pipeline into the dashboard
 ├── scripts/                 # thin CLIs (each puts src/ on sys.path)
 │   ├── 01_generate_data.py 02_normalize.py 03_classify.py
 │   ├── 04_fold_change.py 05_sensitivity.py 06_dashboard.py
@@ -148,8 +151,9 @@ python -m venv .venv && source .venv/bin/activate && pip install -r requirements
 # 3. Run the whole pipeline + build the dashboard (~7s)
 python scripts/run_all.py
 
-# 4. Open the interactive dashboard
-#    outputs/dashboard.html  (double-click; works fully offline)
+# 4. Open the interactive dashboard (serve locally so the iframes load)
+make serve          # or: cd outputs && python -m http.server
+#    then open http://localhost:8000/dashboard.html
 ```
 
 `scripts/run_all.py` reads the committed synthetic `data/raw_flow_data.csv` by default. To regenerate that dataset from the seed first, add `--regenerate`:

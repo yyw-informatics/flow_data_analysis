@@ -32,6 +32,7 @@ def main() -> None:
         (prim["background_method"] == primary["positivity_method"])
         & (prim["N"] == primary["N"])
         & (prim["f_LLOQ_label"] == primary["f_LLOQ_label"])
+        & (prim["analysis_branch"] == "primary_qc_pass_only")
     ]
     n_quant = int((prim["classification"] == "Quantifiable").sum())
     print(f"  {len(frame)} analysis results from {frame['donor_id'].nunique()} donors")
